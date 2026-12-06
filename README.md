@@ -482,3 +482,414 @@ React Query, SWR, RK Query
 Global state (UI state) - Context API + useState/useReducer
 Reducux , Zustard, Recoil
 React Router
+
+
+
+
+
+
+
+Optimizing Context in Re-renders
+
+To prevent wasted renders from Context API.
+
+Note: Check "Atomic Blog" project
+
+Need to optimize the Context API only if the three things are true at same time
+1. State in the context needs to change all the time.
+2. Context has many consumers.
+3. If the Application is slow and laggy.
+
+So above 3 are true then only we need to optimize context api.
+In the following we pass children into the component. SO what we render here is the 'children' that we pass in.
+
+ <PostContext.Provider
+      value={{
+        posts: searchedPosts,
+        onAddPost: handleAddPost,
+        onClearPosts: handleClearPosts,
+        searchQuery: searchQuery,
+        setSearchQuery: setSearchQuery,
+      }}
+    >
+      {children}
+    </PostContext.Provider>
+
+
+So, the 'children' we pass here as follows
+
+ <PostProvider>
+        <Header />
+        <Main />
+        <Archive />
+        <Footer />
+ </PostProvider>
+
+
+Bu these children are not all automatically re-rendered because they were already created before they were actually passed into this 'PostProvider' component.
+
+IN developer tools There is a tab called 'Profiler' in that start recording and then search in the application something and stop recording. Here we can see again that these components Main, Posts and Footer are not automatically re-rendered. This is a good optimization technique (following technique).
+
+<PostContext.Provider
+      value={{
+        posts: searchedPosts,
+        onAddPost: handleAddPost,
+        onClearPosts: handleClearPosts,
+        searchQuery: searchQuery,
+        setSearchQuery: setSearchQuery,
+      }}
+    >
+      <section>
+        <button
+          onClick={() => setIsFakeDark((isFakeDark) => !isFakeDark)}
+          className="btn-fake-dark-mode"
+        >
+          {isFakeDark ? "☀️" : "🌙"}
+        </button>
+
+        <Header />
+        <Main />
+        <Archive />
+        <Footer />
+      </section>
+    </PostContext.Provider>
+
+
+Because the components 'Main', Posts' and 'Footer' will be re-rendered only if we changed the state inside that context. So, this optimization is happening. If we are not doing it then we should memo all of the direct children of that context. Wrap the 'Header', 'Main' and 'Footer' component all into a memo. So, memorizing those components do not automatically re-render once we update the state in the context.
+The color theme  changed hence all the components in 'PostContext' context api changed. For example, the theme changed hence 'Main' component changed. 'List' component actually rendered because the context changed. 'List' component has nothing to do with the theme color change but still all the components that consume the context did now re-render because of context. Similarly, for components like 'Posts', 'Archive' re-rendered due to context api (i.e 'PostContext') change. All the components re-rendered because the parent component re-rendered.
+
+<PostContext.Provider
+      value={{
+        posts: searchedPosts,
+        onAddPost: handleAddPost,
+        onClearPosts: handleClearPosts,
+        searchQuery: searchQuery,
+        setSearchQuery: setSearchQuery,
+      }}
+    >
+      <section>
+        <button
+          onClick={() => setIsFakeDark((isFakeDark) => !isFakeDark)}
+          className="btn-fake-dark-mode"
+        >
+          {isFakeDark ? "☀️" : "🌙"}
+        </button>
+
+        <Header />
+        <Main />
+        <Archive />
+        <Footer />
+      </section>
+    </PostContext.Provider>
+
+
+In the above section in that the following code snippet is an object.
+
+  value={{
+        posts: searchedPosts,
+        onAddPost: handleAddPost,
+        onClearPosts: handleClearPosts,
+        searchQuery: searchQuery,
+        setSearchQuery: setSearchQuery,
+      }}
+
+
+And this 'PostContext.Provider' is a child element of the App component. Therefore, the app component re-renders then this 'PostContext.Provider' re-renders as well. Therefore the above object will be recreated. So, if the object will be recreated it means the context value has changed and therefore all the components that consume that context are going to be re-rendered. Solution to this is to memorize this object.
+
+ const value = useMemo(()=>{
+    return {
+        posts: searchedPosts,
+        onAddPost: handleAddPost,
+        onClearPosts: handleClearPosts,
+        searchQuery: searchQuery,
+        setSearchQuery: setSearchQuery,
+      }
+  }, [searchedPosts, searchQuery]);
+
+
+ <PostContext.Provider
+      value={value}
+    >
+      {children}
+    </PostContext.Provider>
+
+This fix will re-render caused by context api. But when theme changed then the components gets re-rendered because the Main changed. So, memorizing here did not prevent waste re-render of the components.
+If we want to pass 'handleAddPost' and 'handleClearPosts' in the dependency array of 'value' useMemo (above) then ' this 2 functions (i.e 'handleAddPost' and 'handleClearPosts') need to be wrapped in 'useCallback' because otherwise wasted re-renders of unwanted components will happen.
+
+
+src/PostProvider.js
+
+import { createContext, useContext, useState } from "react";
+import { faker } from "@faker-js/faker";
+const PostContext = createContext();
+function createRandomPost() {
+  return {
+    title: `${faker.hacker.adjective()} ${faker.hacker.noun()}`,
+    body: faker.hacker.phrase(),
+  };
+}
+function PostProvider({ children }) {
+  const [posts, setPosts] = useState(() =>
+    Array.from({ length: 30 }, () => createRandomPost()),
+  );
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Derived state. These are the posts that will actually be displayed
+  const searchedPosts =
+    searchQuery.length > 0
+      ? posts.filter((post) =>
+          `${post.title} ${post.body}`
+            .toLowerCase()
+            .includes(searchQuery.toLowerCase()),
+        )
+      : posts;
+
+  function handleAddPost(post) {
+    setPosts((posts) => [post, ...posts]);
+  }
+
+  function handleClearPosts() {
+    setPosts([]);
+  }
+
+  const value = useMemo(() => {
+    return {
+      posts: searchedPosts,
+      onAddPost: handleAddPost,
+      onClearPosts: handleClearPosts,
+      searchQuery: searchQuery,
+      setSearchQuery: setSearchQuery,
+    };
+  }, [searchedPosts, searchQuery]);
+  return <PostContext.Provider value={value}>{children}</PostContext.Provider>;
+}
+
+function usePosts() {
+  const context = useContext(PostContext);
+  if (context === undefined)
+    throw new Error("PostCOntext was used outside of the PostProvider");
+  return context;
+}
+
+export { PostProvider, usePosts };
+
+
+If we memorize the 'Main' component, following code snippet shows using memo function
+
+const Main = memo(function Main() {
+  return (
+    <main>
+      <FormAddPost />
+      <Posts />
+    </main>
+  );
+}
+);
+
+So, 'Main', 'Posts' and 'List' component are not re-rendered anymore.
+
+
+src/App.js
+
+
+import { useEffect, useState, useContext } from "react";
+import { faker } from "@faker-js/faker";
+import { PostProvider, usePosts } from "./PostProvider";
+function createRandomPost() {
+  return {
+    title: `${faker.hacker.adjective()} ${faker.hacker.noun()}`,
+    body: faker.hacker.phrase(),
+  };
+}
+function App() {
+  const [isFakeDark, setIsFakeDark] = useState(false);
+  // Whenever `isFakeDark` changes, we toggle the `fake-dark-mode` class on the HTML element (see in "Elements" dev tool).
+  useEffect(
+    function () {
+      document.documentElement.classList.toggle("fake-dark-mode");
+    },
+    [isFakeDark],
+  );
+
+  return (
+    <section>
+      <button
+        onClick={() => setIsFakeDark((isFakeDark) => !isFakeDark)}
+        className="btn-fake-dark-mode"
+      >
+        {isFakeDark ? "☀️" : "🌙"}
+      </button>
+      <PostProvider>
+        <Header />
+        <Main />
+        <Archive />
+        <Footer />
+      </PostProvider>
+    </section>
+  );
+}
+
+function Header() {
+  const { onClearPosts } = usePosts();
+  return (
+    <header>
+      <h1>
+        <span>⚛️</span>The Atomic Blog
+      </h1>
+      <div>
+        <Results />
+        <SearchPosts />
+        <button onClick={onClearPosts}>Clear posts</button>
+      </div>
+    </header>
+  );
+}
+
+function SearchPosts() {
+  const { searchQuery, setSearchQuery } = usePosts();
+  return (
+    <input
+      value={searchQuery}
+      onChange={(e) => setSearchQuery(e.target.value)}
+      placeholder="Search posts..."
+    />
+  );
+}
+
+function Results() {
+  const { posts } = usePosts();
+  return <p>🚀 {posts.length} atomic posts found</p>;
+}
+
+const Main = memo(function Main() {
+  return (
+    <main>
+      <FormAddPost />
+      <Posts />
+    </main>
+  );
+});
+
+function Posts() {
+  return (
+    <section>
+      <List />
+    </section>
+  );
+}
+
+function FormAddPost() {
+  const { onAddPost } = usePosts();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+
+  const handleSubmit = function (e) {
+    e.preventDefault();
+    if (!body || !title) return;
+    onAddPost({ title, body });
+    setTitle("");
+    setBody("");
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="Post title"
+      />
+      <textarea
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        placeholder="Post body"
+      />
+      <button>Add post</button>
+    </form>
+  );
+}
+
+function List() {
+  const { posts } = usePosts();
+  return (
+    <ul>
+      {posts.map((post, i) => (
+        <li key={i}>
+          <h3>{post.title}</h3>
+          <p>{post.body}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Archive() {
+  // Here we don't need the setter function. We're only using state to store these posts because the callback function passed into useState (which generates the posts) is only called once, on the initial render. So we use this trick as an optimization technique, because if we just used a regular variable, these posts would be re-created on every render. We could also move the posts outside the components, but I wanted to show you this trick 😉
+  const { onAddPost } = usePosts();
+  const [posts] = useState(() =>
+    // 💥 WARNING: This might make your computer slow! Try a smaller `length` first
+    Array.from({ length: 10000 }, () => createRandomPost()),
+  );
+
+  const [showArchive, setShowArchive] = useState(false);
+
+  return (
+    <aside>
+      <h2>Post archive</h2>
+      <button onClick={() => setShowArchive((s) => !s)}>
+        {showArchive ? "Hide archive posts" : "Show archive posts"}
+      </button>
+
+      {showArchive && (
+        <ul>
+          {posts.map((post, i) => (
+            <li key={i}>
+              <p>
+                <strong>{post.title}:</strong> {post.body}
+              </p>
+              <button onClick={() => onAddPost(post)}>Add as new post</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </aside>
+  );
+}
+
+function Footer() {
+  return <footer>&copy; by The Atomic Blog ✌️</footer>;
+}
+
+export default App;
+
+
+
+If there are many components that are subscribed to a context so that read data from a context it will become problematic to have so many variables inside the context value. Because as soon as we change one of these states like 'posts', 'searchQuery', then all the components that read atleast one of these five values (i.e 'posts', ''handleAddPost', 'handleClearPosts', 'searchQuery', 'setSearchQuery') will get re-rendered. So, following code snippet is not an ideal way.
+
+
+<PostContext.Provider
+      value={{
+        posts: searchedPosts,
+        onAddPost: handleAddPost,
+        onClearPosts: handleClearPosts,
+        searchQuery: searchQuery,
+        setSearchQuery: setSearchQuery,
+      }}
+    >
+      <section>
+        <button
+          onClick={() => setIsFakeDark((isFakeDark) => !isFakeDark)}
+          className="btn-fake-dark-mode"
+        >
+          {isFakeDark ? "☀️" : "🌙"}
+        </button>
+
+        <Header />
+        <Main />
+        <Archive />
+        <Footer />
+      </section>
+    </PostContext.Provider> 
+
+
+
+So, it is better to create one context api per state, like 'posts' will have one context, so as for 'searchQuery' also have another context. So, using different context for each will help in the sense because when 'searchQuery' changes the 'posts' context api will not change because they are both in different context api henc ethe component related to 'posts' state will not be re-rendered when 'searchQuery' context api changes.
